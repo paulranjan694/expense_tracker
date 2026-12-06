@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Expense Tracker</title>
+  <meta name="theme-color" content="#2f6fed">
+  <meta name="description" content="Track daily expenses together.">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Expenses">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <div id="fatal" class="fatal" hidden></div>
+
+  <!-- Sign in -->
+  <main id="auth-view" class="auth" hidden>
+    <form id="login-form" class="card auth-card" autocomplete="on">
+      <h1>Expense Tracker</h1>
+      <p class="muted">Sign in with the account you were given.</p>
+      <label>Email
+        <input id="login-email" type="email" autocomplete="username" required>
+      </label>
+      <label>Password
+        <input id="login-password" type="password" autocomplete="current-password" required>
+      </label>
+      <p id="login-msg" class="msg" role="alert"></p>
+      <button class="btn primary" type="submit" id="login-btn">Sign in</button>
+    </form>
+  </main>
+
+  <!-- App -->
+  <div id="app-view" hidden>
+    <header class="top">
+      <div class="top-row">
+        <div class="month-nav">
+          <button class="icon-btn" id="prev-month" type="button" aria-label="Previous month">&#8249;</button>
+          <h1 id="month-label">Month</h1>
+          <button class="icon-btn" id="next-month" type="button" aria-label="Next month">&#8250;</button>
+        </div>
+        <button class="link-btn" id="signout" type="button">Sign out</button>
+      </div>
+      <div class="summary">
+        <div class="summary-total" id="month-total">&#8377;0</div>
+        <div class="muted" id="month-meta"></div>
+      </div>
+      <div id="offline-banner" class="banner" hidden>Can't reach the server &mdash; showing the last saved copy. New entries can't be saved until you're back online.</div>
+    </header>
+
+    <main class="content">
+      <section id="tab-expenses" aria-label="Expenses">
+        <div id="list"></div>
+      </section>
+
+      <section id="tab-chart" aria-label="Chart" hidden>
+        <div class="chart-controls">
+          <label class="inline">Show
+            <select id="range">
+              <option value="month">Selected month</option>
+              <option value="last3">Last 3 months</option>
+              <option value="year">This year</option>
+              <option value="all">All time</option>
+            </select>
+          </label>
+        </div>
+        <div id="chart-box" class="card"></div>
+      </section>
+    </main>
+
+    <button class="fab" id="add-btn" type="button" aria-label="Add expense">+</button>
+
+    <nav class="tabs" aria-label="Sections">
+      <button type="button" data-tab="expenses" class="active">Expenses</button>
+      <button type="button" data-tab="chart">By category</button>
+    </nav>
+  </div>
+
+  <!-- Add / edit -->
+  <dialog id="dlg">
+    <form id="expense-form" novalidate>
+      <h2 id="dlg-title">Add expense</h2>
+
+      <label>Amount (&#8377;)
+        <input id="f-amount" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="0.00" required>
+      </label>
+
+      <label>Category
+        <select id="f-category"></select>
+      </label>
+
+      <label id="newcat-wrap" hidden>New category name
+        <input id="f-newcat" type="text" maxlength="40" placeholder="e.g. Pets">
+      </label>
+
+      <label>Date
+        <input id="f-date" type="date" required>
+      </label>
+
+      <label><span>Note <span class="muted">(optional)</span></span>
+        <input id="f-note" type="text" maxlength="200" placeholder="e.g. Lunch with team">
+      </label>
+
+      <p id="form-msg" class="msg" role="alert"></p>
+
+      <div class="dlg-actions">
+        <button class="btn" type="button" id="cancel-btn">Cancel</button>
+        <button class="btn primary" type="submit" id="save-btn">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

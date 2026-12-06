@@ -1,0 +1,7 @@
+# Never commit secrets
+.env
+.env.*
+*service-account*.json
+*-key.json
+node_modules/
+.DS_Store
