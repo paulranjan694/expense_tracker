@@ -3,7 +3,7 @@
 //  - Our own files: network first (so updates arrive as soon as you're online), cache as fallback.
 //  - CDN scripts (Supabase library): cache first, refreshed in the background.
 //  - Supabase API calls (your data): never touched or cached by this file.
-const CACHE = 'expense-tracker-v1';
+const CACHE = 'expense-tracker-v2';
 const SHELL = [
   './',
   'index.html',

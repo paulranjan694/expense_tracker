@@ -34,6 +34,10 @@
     const [y, m, d] = s.split('-').map(Number);
     return new Date(y, m - 1, d).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
   };
+  const dayLabelY = (s) => {
+    const [y, m, d] = s.split('-').map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  };
   const monthBounds = (m) => [`${m}-01`, `${addMonths(m, 1)}-01`];
 
   // Tiny DOM builder. Uses textContent only, so notes can never inject HTML.
@@ -92,10 +96,15 @@
   /* ------------------------------------------------------------------ */
   const state = {
     entered: false,
+    userEmail: '',
     cats: [],
+    people: [],
     expenses: [],
     month: curMonth(),
     tab: 'expenses',
+    person: '',        // person filter: '' = everyone, 'none' = unassigned, else a person id
+    drill: null,       // chart drill-down: { name, ids:Set, color } or null
+    chartRows: null,   // rows behind the chart (kept so filtering/drill-down need no refetch)
     editing: null,
     lastRefresh: 0
   };
@@ -103,12 +112,16 @@
   let chartToken = 0;
 
   const catName = (id) => (state.cats.find((c) => c.id === id) || {}).name || 'Unknown';
+  const personName = (id) => (state.people.find((p) => p.id === id) || {}).name || 'Unassigned';
   const sortCats = () => state.cats.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  const sortPeople = () => state.people.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  const matchPerson = (e) =>
+    !state.person || (state.person === 'none' ? !e.person_id : e.person_id === state.person);
 
   /* ------------------------------------------------------------------ */
   /* Data access                                                         */
   /* ------------------------------------------------------------------ */
-  const EXP_COLS = 'id,spent_on,amount,category_id,note,struck,added_by';
+  const EXP_COLS = 'id,spent_on,amount,category_id,person_id,note,struck,added_by';
 
   async function loadCats() {
     const { data, error } = await sb.from('categories').select('id,name');
@@ -116,6 +129,14 @@
     state.cats = data;
     sortCats();
     cacheSet('cats', state.cats);
+  }
+
+  async function loadPeople() {
+    const { data, error } = await sb.from('people').select('id,name,email');
+    if (error) throw error;
+    state.people = data;
+    sortPeople();
+    cacheSet('people', state.people);
   }
 
   async function loadExpenses() {
@@ -132,20 +153,28 @@
     cacheSet('exp.' + state.month, data);
   }
 
-  function setOnline(ok) {
-    $('#offline-banner').hidden = ok;
+  const OFFLINE_MSG = "Can't reach the server — showing the last saved copy. New entries can't be saved until you're back online.";
+  const UPDATE_MSG = 'The database needs the latest update. Run supabase/migration_002_people.sql in Supabase (SQL Editor), then reload.';
+  // Postgres/PostgREST codes for "column / table not found" = migration not run yet
+  const SCHEMA_OUTDATED = ['42703', '42P01', 'PGRST204', 'PGRST205'];
+
+  function setOnline(ok, msg) {
+    const el = $('#offline-banner');
+    el.hidden = ok;
+    if (!ok) el.textContent = msg || OFFLINE_MSG;
   }
 
   async function refresh() {
     try {
-      await Promise.all([loadCats(), loadExpenses()]);
+      await Promise.all([loadCats(), loadPeople(), loadExpenses()]);
       state.lastRefresh = Date.now();
       setOnline(true);
     } catch (err) {
       console.error(err);
       state.cats = cacheGet('cats') || state.cats;
+      state.people = cacheGet('people') || state.people;
       state.expenses = cacheGet('exp.' + state.month) || [];
-      setOnline(false);
+      setOnline(false, err && SCHEMA_OUTDATED.includes(err.code) ? UPDATE_MSG : undefined);
     }
     render();
   }
@@ -156,30 +185,62 @@
   function render() {
     $('#month-label').textContent = monthLabel(state.month);
     $('#next-month').disabled = state.month >= curMonth();
+    renderPersonFilter();
+    renderSummary();
     if (state.tab === 'expenses') renderList();
     else renderChart();
+  }
+
+  // Person changed: everything is filtered locally, so no refetch is needed.
+  function repaint() {
+    renderPersonFilter();
     renderSummary();
+    if (state.tab === 'expenses') renderList();
+    else paintChart();
+  }
+
+  function renderPersonFilter() {
+    const sel = $('#person-filter');
+    const wrap = sel.closest('label');
+    if (!state.people.length) { wrap.hidden = true; state.person = ''; return; }
+    wrap.hidden = false;
+    if (state.person && state.person !== 'none' && !state.people.some((p) => p.id === state.person)) state.person = '';
+    const hasNone = state.person === 'none'
+      || state.expenses.some((e) => !e.person_id)
+      || (state.chartRows || []).some((r) => !r.person_id);
+    sel.replaceChildren(
+      h('option', { value: '' }, 'Everyone'),
+      ...state.people.map((p) => h('option', { value: p.id }, p.name)),
+      hasNone ? h('option', { value: 'none' }, 'Unassigned') : null
+    );
+    sel.value = state.person;
   }
 
   function renderSummary() {
-    const live = state.expenses.filter((e) => !e.struck);
-    const struck = state.expenses.length - live.length;
+    const shown = state.expenses.filter(matchPerson);
+    const live = shown.filter((e) => !e.struck);
+    const struck = shown.length - live.length;
     const cents = live.reduce((sum, e) => sum + Math.round(Number(e.amount) * 100), 0);
     $('#month-total').textContent = money(cents / 100);
     $('#month-meta').textContent =
-      `${live.length} ${live.length === 1 ? 'entry' : 'entries'} this month` +
+      `${live.length} ${live.length === 1 ? 'entry' : 'entries'}` +
+      (state.person ? ` · ${state.person === 'none' ? 'Unassigned' : personName(state.person)}` : '') +
       (struck ? ` · ${struck} struck out` : '');
   }
 
   function renderList() {
     const list = $('#list');
     list.replaceChildren();
-    if (!state.expenses.length) {
-      list.append(h('p', { class: 'empty' }, 'No expenses in this month yet. Tap + to add one.'));
+    const shown = state.expenses.filter(matchPerson);
+    if (!shown.length) {
+      list.append(h('p', { class: 'empty' },
+        state.expenses.length
+          ? 'No expenses for this person in this month.'
+          : 'No expenses in this month yet. Tap + to add one.'));
       return;
     }
     const byDate = new Map();
-    for (const e of state.expenses) {
+    for (const e of shown) {
       if (!byDate.has(e.spent_on)) byDate.set(e.spent_on, []);
       byDate.get(e.spent_on).push(e);
     }
@@ -200,9 +261,9 @@
       h('div', { class: 'row-main' },
         h('div', { class: 'row-top' },
           h('span', { class: 'chip' }, catName(e.category_id)),
+          state.people.length ? h('span', { class: 'tag' }, personName(e.person_id)) : null,
           e.struck ? h('span', { class: 'tag' }, 'struck out') : null),
-        e.note ? h('div', { class: 'note' }, e.note) : null,
-        e.added_by ? h('div', { class: 'by' }, 'by ' + e.added_by.split('@')[0]) : null),
+        e.note ? h('div', { class: 'note' }, e.note) : null),
       h('div', { class: 'row-side' },
         h('div', { class: 'amount' }, money(e.amount)),
         h('div', { class: 'actions' },
@@ -223,7 +284,10 @@
     const size = 1000;
     let all = [];
     for (let page = 0; ; page++) {
-      let q = sb.from('expenses').select('amount,category_id').eq('struck', false).order('id');
+      let q = sb.from('expenses')
+        .select('id,spent_on,amount,category_id,person_id,note')
+        .eq('struck', false)
+        .order('id');
       if (from) q = q.gte('spent_on', from);
       if (to) q = q.lt('spent_on', to);
       const { data, error } = await q.range(page * size, page * size + size - 1);
@@ -234,13 +298,14 @@
     return all;
   }
 
+  // Fetch the rows for the chosen range, then draw. (Person filter + drill-down work on these rows locally.)
   async function renderChart() {
     const token = ++chartToken;
     const box = $('#chart-box');
     const range = $('#range').value;
     const [from, to] = chartBounds(range);
-    const key = `chart.${range}.${from || 'all'}`;
-    box.replaceChildren(h('p', { class: 'empty' }, 'Loading…'));
+    const key = `chart2.${range}.${from || 'all'}`;
+    if (!state.chartRows) box.replaceChildren(h('p', { class: 'empty' }, 'Loading…'));
     let rows;
     try {
       rows = await fetchChartRows(from, to);
@@ -250,11 +315,33 @@
       rows = cacheGet(key);
     }
     if (token !== chartToken) return; // a newer render replaced this one
-    if (!rows) {
+    state.chartRows = rows;
+    renderPersonFilter(); // "Unassigned" may now be needed (or not)
+    paintChart();
+  }
+
+  function paintChart() {
+    const box = $('#chart-box');
+    if (!state.chartRows) {
       box.replaceChildren(h('p', { class: 'empty' }, 'Could not load chart data. Check your connection.'));
       return;
     }
-    drawChart(box, rows);
+    const rows = state.chartRows.filter(matchPerson);
+    if (state.drill) drawDrill(box, rows);
+    else drawChart(box, rows);
+  }
+
+  const rangeLabel = () => ($('#range').value === 'month'
+    ? monthLabel(state.month)
+    : $('#range').selectedOptions[0].textContent);
+
+  function openDrill(item) {
+    state.drill = { name: item.name, ids: item.ids, color: item.color };
+    paintChart();
+  }
+  function closeDrill() {
+    state.drill = null;
+    paintChart();
   }
 
   function drawChart(box, rows) {
@@ -271,13 +358,14 @@
     }
 
     let items = [...sums.entries()]
-      .map(([id, cents]) => ({ name: catName(id), cents }))
+      .map(([id, cents]) => ({ ids: new Set([id]), name: catName(id), cents }))
       .sort((a, b) => b.cents - a.cents);
     const MAX_SLICES = 7;
     if (items.length > MAX_SLICES + 1) {
       const rest = items.slice(MAX_SLICES);
       items = items.slice(0, MAX_SLICES);
       items.push({
+        ids: new Set(rest.flatMap((i) => [...i.ids])),
         name: `Everything else (${rest.length})`,
         cents: rest.reduce((sum, i) => sum + i.cents, 0)
       });
@@ -290,11 +378,13 @@
       s('circle', { cx: 21, cy: 21, r: 15.915, fill: 'none', stroke: 'var(--line)', 'stroke-width': 6 }),
       items.map((it) => {
         const seg = s('circle', {
+          class: 'slice',
           cx: 21, cy: 21, r: 15.915, fill: 'none',
           stroke: it.color, 'stroke-width': 6,
           'stroke-dasharray': `${it.pct} ${100 - it.pct}`,
           'stroke-dashoffset': 25 - acc
         });
+        seg.addEventListener('click', () => openDrill(it));
         acc += it.pct;
         return seg;
       }),
@@ -310,14 +400,63 @@
       h('div', { class: 'donut-wrap' }, svg),
       h('div', { class: 'legend' },
         items.map((it) =>
-          h('div', { class: 'legend-row' },
+          h('button', { class: 'legend-row', type: 'button', onclick: () => openDrill(it),
+              'aria-label': `${it.name}, ${money(it.cents / 100)}. Show entries` },
             h('div', { class: 'legend-top' },
               h('span', { class: 'legend-name' },
                 h('span', { class: 'dot', style: `background:${it.color}` }), it.name),
               h('span', { class: 'legend-val' }, money(it.cents / 100),
-                h('span', { class: 'pct' }, `${it.pct.toFixed(1)}%`))),
+                h('span', { class: 'pct' }, `${it.pct.toFixed(1)}%`),
+                h('span', { class: 'chev', 'aria-hidden': 'true' }, '›'))),
             h('div', { class: 'bar' },
-              h('span', { style: `width:${(it.cents / max) * 100}%;background:${it.color}` })))))
+              h('span', { style: `width:${(it.cents / max) * 100}%;background:${it.color}` }))))),
+      h('p', { class: 'muted hint' }, 'Tap a category to see its entries.')
+    );
+  }
+
+  // Entries behind one category (or the "Everything else" group), in the chosen range.
+  function drawDrill(box, rows) {
+    const d = state.drill;
+    const items = rows
+      .filter((r) => d.ids.has(r.category_id))
+      .sort((a, b) => (a.spent_on < b.spent_on ? 1 : a.spent_on > b.spent_on ? -1 : (a.id < b.id ? 1 : -1)));
+    const totalCents = items.reduce((sum, r) => sum + Math.round(Number(r.amount) * 100), 0);
+
+    const byDate = new Map();
+    for (const r of items) {
+      if (!byDate.has(r.spent_on)) byDate.set(r.spent_on, []);
+      byDate.get(r.spent_on).push(r);
+    }
+    const who = state.person ? ` · ${state.person === 'none' ? 'Unassigned' : personName(state.person)}` : '';
+
+    box.replaceChildren(
+      h('div', { class: 'drill-head' },
+        h('button', { class: 'link-btn drill-back', type: 'button', onclick: closeDrill }, '‹ All categories'),
+        h('div', { class: 'drill-title' },
+          h('span', { class: 'dot', style: `background:${d.color}` }), d.name),
+        h('div', { class: 'drill-total' }, money(totalCents / 100)),
+        h('div', { class: 'muted' },
+          `${items.length} ${items.length === 1 ? 'entry' : 'entries'} · ${rangeLabel()}${who}`)),
+      items.length
+        ? h('div', { class: 'drill-list' },
+            [...byDate].map(([date, list]) => {
+              const dayCents = list.reduce((sum, r) => sum + Math.round(Number(r.amount) * 100), 0);
+              return h('section', { class: 'day' },
+                h('header', { class: 'day-head' },
+                  h('span', {}, dayLabelY(date)),
+                  h('span', {}, money(dayCents / 100))),
+                list.map((r) =>
+                  h('div', { class: 'drill-row' },
+                    h('div', { class: 'drill-main' },
+                      h('div', { class: 'note' }, r.note || '(no note)'),
+                      state.people.length ? h('div', { class: 'by' }, personName(r.person_id)) : null),
+                    h('div', { class: 'row-side' },
+                      h('div', { class: 'amount' }, money(r.amount)),
+                      h('div', { class: 'actions' },
+                        h('button', { type: 'button', onclick: () => openDialog(r) }, 'Edit'))))));
+            }))
+        : h('p', { class: 'empty' }, 'No entries for this category with the current filter.'),
+      h('p', { class: 'muted hint' }, 'Struck-out entries are not counted here.')
     );
   }
 
@@ -339,6 +478,24 @@
     syncNewCatField();
   }
 
+  // Who spent it. Defaults to the person who is logged in (matched by email), else the last one used.
+  function fillPersonSelect(entry) {
+    const sel = $('#f-person');
+    const wrap = sel.closest('label');
+    wrap.hidden = !state.people.length;
+    const legacy = entry && !entry.person_id; // old entry with nobody assigned: keep it that way unless changed
+    sel.replaceChildren(
+      legacy ? h('option', { value: '' }, 'Unassigned') : null,
+      ...state.people.map((p) => h('option', { value: p.id }, p.name))
+    );
+    const me = state.people.find((p) => p.email && p.email.toLowerCase() === state.userEmail);
+    const candidates = entry
+      ? [entry.person_id || '']
+      : [state.person && state.person !== 'none' ? state.person : null, me && me.id, cacheGet('lastperson')];
+    const pick = candidates.find((id) => id != null && Array.from(sel.options).some((o) => o.value === id));
+    sel.value = pick != null ? pick : (state.people[0] ? state.people[0].id : '');
+  }
+
   function syncNewCatField() {
     const isNew = $('#f-category').value === NEW_CAT;
     $('#newcat-wrap').hidden = !isNew;
@@ -353,6 +510,7 @@
     $('#f-amount').value = entry ? String(entry.amount) : '';
     $('#f-date').value = entry ? entry.spent_on : today();
     $('#f-note').value = entry ? (entry.note || '') : '';
+    fillPersonSelect(entry);
     fillCategorySelect(entry ? entry.category_id : null);
     $('#save-btn').disabled = false;
     $('#dlg').showModal();
@@ -399,7 +557,8 @@
     btn.disabled = true;
     try {
       const category_id = await ensureCategory();
-      const payload = { spent_on: date, amount, category_id, note: note || null };
+      const person_id = $('#f-person').value || null;
+      const payload = { spent_on: date, amount, category_id, person_id, note: note || null };
       const q = state.editing
         ? sb.from('expenses').update(payload).eq('id', state.editing.id)
         : sb.from('expenses').insert(payload);
@@ -407,6 +566,7 @@
       if (error) throw error;
 
       cacheSet('lastcat', category_id);
+      if (person_id) cacheSet('lastperson', person_id);
       state.month = date.slice(0, 7); // jump to the month that now holds this entry
       $('#dlg').close();
       toast(state.editing ? 'Changes saved' : 'Expense added');
@@ -445,6 +605,8 @@
     const next = addMonths(state.month, delta);
     if (next > curMonth()) return;
     state.month = next;
+    state.drill = null;
+    state.chartRows = null;
     await refresh();
   }
 
@@ -456,6 +618,9 @@
     $('#app-view').hidden = false;
     const cachedCats = cacheGet('cats');
     if (cachedCats) state.cats = cachedCats;
+    const cachedPeople = cacheGet('people');
+    if (cachedPeople) state.people = cachedPeople;
+    state.person = cacheGet('personfilter') || '';
     refresh();
   }
 
@@ -465,7 +630,11 @@
     $('#login-password').value = '';
     $('#login-btn').disabled = false;
     state.cats = [];
+    state.people = [];
     state.expenses = [];
+    state.chartRows = null;
+    state.drill = null;
+    state.person = '';
   }
 
   function wireUi() {
@@ -494,7 +663,16 @@
     $('#dlg').addEventListener('click', (e) => { if (e.target === $('#dlg')) $('#dlg').close(); });
     $('#f-category').addEventListener('change', syncNewCatField);
     $('#expense-form').addEventListener('submit', onSave);
-    $('#range').addEventListener('change', renderChart);
+    $('#range').addEventListener('change', () => {
+      state.drill = null;
+      state.chartRows = null;
+      renderChart();
+    });
+    $('#person-filter').addEventListener('change', (e) => {
+      state.person = e.target.value;
+      cacheSet('personfilter', state.person);
+      repaint();
+    });
     document.querySelectorAll('.tabs button').forEach((b) =>
       b.addEventListener('click', () => setTab(b.dataset.tab)));
 
@@ -524,6 +702,7 @@
       // Deferred: calling Supabase inside this callback can deadlock.
       setTimeout(() => {
         if (session) {
+          state.userEmail = String((session.user && session.user.email) || '').toLowerCase();
           if (!state.entered) { state.entered = true; enterApp(); }
         } else {
           state.entered = false;

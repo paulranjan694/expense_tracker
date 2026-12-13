@@ -129,20 +129,22 @@ async function writeTab(title, values) {
 
 /* ---------------- Main ---------------- */
 const HEADER = [
-  'Date', 'Amount (INR)', 'Category', 'Note', 'Struck out',
+  'Date', 'Amount (INR)', 'Category', 'Person', 'Note', 'Struck out',
   'Added by', 'Created (UTC)', 'Last edited (UTC)', 'Edited by', 'Entry ID'
 ];
 
 async function main() {
   console.log('Fetching data from Supabase...');
-  const [cats, expenses] = await Promise.all([
+  const [cats, people, expenses] = await Promise.all([
     fetchAll('categories', 'id,name', 'name'),
+    fetchAll('people', 'id,name', 'name'),
     fetchAll('expenses',
-      'id,spent_on,amount,category_id,note,struck,added_by,created_at,updated_at,updated_by',
+      'id,spent_on,amount,category_id,person_id,note,struck,added_by,created_at,updated_at,updated_by',
       'spent_on.asc,created_at.asc')
   ]);
   const catName = new Map(cats.map((c) => [c.id, c.name]));
-  console.log(`Fetched ${expenses.length} expenses, ${cats.length} categories.`);
+  const personName = new Map(people.map((p) => [p.id, p.name]));
+  console.log(`Fetched ${expenses.length} expenses, ${cats.length} categories, ${people.length} people.`);
 
   const values = [
     HEADER,
@@ -150,6 +152,7 @@ async function main() {
       e.spent_on,
       Number(e.amount),
       catName.get(e.category_id) || 'Unknown',
+      e.person_id ? (personName.get(e.person_id) || 'Unknown') : 'Unassigned',
       e.note || '',
       e.struck ? 'YES' : '',
       e.added_by || '',

@@ -6,7 +6,18 @@ A two-person expense tracker that costs nothing to run.
 - **Data**: Supabase Postgres (free tier), protected by login + row-level security
 - **Backup**: a GitHub Actions job copies everything into a Google Sheet every week
 
-Features: add expenses (amount, category, date, note) · add your own categories · edit entries · strike entries out (and restore them) · entries grouped date-wise with daily totals · month navigation · "by category" donut + ranked bars (selected month / last 3 months / this year / all time).
+Features: add expenses (amount, **person**, category, date, note) · add your own categories · edit entries · strike entries out (and restore them) · entries grouped date-wise with daily totals · month navigation · **person filter** (Everyone / each person) that applies to the list, the totals and the chart · "by category" donut + ranked bars (selected month / last 3 months / this year / all time) where **tapping a category shows its entries**.
+
+## Updating an existing install (adding the "person" feature)
+
+Do these in order:
+
+1. Open `supabase/migration_002_people.sql`, **edit the two names and login emails** in the `insert into public.people` block, then run it in Supabase **SQL Editor**. Existing expenses are assigned to a person by matching the email of whoever added them; anything unmatched shows as "Unassigned" and can be fixed with Edit.
+   It also grants the table permissions the app and backup need, so it fixes the earlier `403 permission denied` errors too.
+2. Push the new app files to GitHub (the Pages site updates in a minute). Open the app and reload once or twice so the new version replaces the cached one.
+3. Re-run the backup (Actions → Run workflow). The sheet gets a new **Person** column.
+
+Running step 1 first is safe: the old app keeps working until step 2.
 
 > Entries can only be **struck out, never deleted** from the app. Struck-out entries stay in the database and the backup, and are excluded from totals and charts.
 
@@ -15,12 +26,12 @@ Features: add expenses (amount, category, date, note) · add your own categories
 ## 1. Supabase (database + login) — ~10 minutes
 
 1. Create a free project at <https://supabase.com> (note the database password somewhere safe).
-2. Open `supabase/schema.sql`. **Change the two email addresses at the bottom** to the two people who will use the app.
+2. Open `supabase/schema.sql`. **Change the email addresses at the bottom** to the two people who will use the app. There are two places: the login allow-list, and the `people` list (the name shown in the app plus that person's login email, which pre-selects "you" when adding an expense).
 3. In Supabase: **SQL Editor → New query →** paste the whole file **→ Run**. You should see "Success".
 4. **Authentication → Users → Add user → Create new user**. Create one account per person (use the same emails as step 2, set a password, tick "Auto Confirm User").
 5. In the Authentication settings, turn **off "Allow new users to sign up"** (menu names move around a bit; look under Sign In / Providers). Even if you forget, the database only lets the two allowed emails in.
-6. **Project Settings → API**: copy the **Project URL** and the **anon / publishable key** into `config.js`.
-   Never put the `service_role` key in `config.js`.
+6. Click **Connect** at the top of your project (or **Settings → API Keys**): copy the **Project URL** and the **publishable key** (`sb_publishable_...`, or the legacy `anon` key) into `config.js`.
+   Never put the secret / `service_role` key in `config.js`.
 
 ## 2. Host the app on GitHub Pages — ~5 minutes
 
@@ -45,7 +56,7 @@ Install it on the phone:
    | Secret name | Value |
    |---|---|
    | `SUPABASE_URL` | your Project URL |
-   | `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Project Settings → API → `service_role` key (**secret**) |
+   | `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Settings → API Keys → the legacy `service_role` key (**secret**). The new `sb_secret_...` key is untested with this script |
    | `GOOGLE_SERVICE_ACCOUNT_JSON` | the entire contents of the downloaded JSON file |
    | `GOOGLE_SHEET_ID` | the sheet ID from step 1 |
 
@@ -69,7 +80,8 @@ index.html, styles.css, app.js   the app
 sw.js, manifest.webmanifest      offline + "install to home screen"
 config.js                        your Supabase URL + anon key (edit this)
 icons/                           app icons
-supabase/schema.sql              tables, security rules, starter categories
+supabase/schema.sql              tables, security rules, permissions, starter data (fresh installs)
+supabase/migration_002_people.sql  upgrade for an existing database (adds people)
 scripts/backup.mjs               Supabase -> Google Sheet (no dependencies)
 .github/workflows/backup.yml     weekly schedule
 ```

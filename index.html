@@ -47,8 +47,13 @@
         <button class="link-btn" id="signout" type="button">Sign out</button>
       </div>
       <div class="summary">
-        <div class="summary-total" id="month-total">&#8377;0</div>
-        <div class="muted" id="month-meta"></div>
+        <div class="summary-main">
+          <div class="summary-total" id="month-total">&#8377;0</div>
+          <div class="muted" id="month-meta"></div>
+        </div>
+        <label class="person-filter">Person
+          <select id="person-filter" aria-label="Show expenses for"></select>
+        </label>
       </div>
       <div id="offline-banner" class="banner" hidden>Can't reach the server &mdash; showing the last saved copy. New entries can't be saved until you're back online.</div>
     </header>
@@ -88,6 +93,10 @@
 
       <label>Amount (&#8377;)
         <input id="f-amount" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="0.00" required>
+      </label>
+
+      <label>Person
+        <select id="f-person"></select>
       </label>
 
       <label>Category

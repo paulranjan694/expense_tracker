@@ -96,8 +96,11 @@ input:focus-visible, select:focus-visible, button:focus-visible {
 .top-row { display: flex; align-items: center; justify-content: space-between; }
 .month-nav { display: flex; align-items: center; gap: 2px; }
 .month-nav h1 { font-size: 1.1rem; min-width: 8.5em; text-align: center; }
-.summary { padding: 4px 4px 0; }
+.summary { padding: 4px 4px 0; display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.summary-main { min-width: 0; }
 .summary-total { font-size: 2rem; font-weight: 700; letter-spacing: -0.02em; }
+.person-filter { flex: 0 0 auto; width: 9.5em; gap: 4px; font-size: 0.78rem; }
+.person-filter select { min-height: 40px; padding: 8px 10px; font-size: 0.95rem; }
 .banner { margin-top: 8px; padding: 10px 12px; border-radius: 12px; background: var(--warn-bg); color: var(--warn-ink); font-size: 0.88rem; }
 
 /* List */
@@ -143,6 +146,25 @@ label.inline select { width: auto; }
 .legend-val .pct { color: var(--muted); margin-left: 6px; font-size: 0.85rem; }
 .bar { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; }
 .bar > span { display: block; height: 100%; border-radius: 999px; }
+
+/* Chart drill-down */
+button.legend-row {
+  font: inherit; color: inherit; text-align: left; width: 100%;
+  background: none; border: 0; border-radius: 12px; padding: 8px 6px; margin: 0 -6px;
+  cursor: pointer;
+}
+button.legend-row:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.legend-row .chev { color: var(--muted); margin-left: 6px; }
+.donut circle.slice { cursor: pointer; }
+.hint { text-align: center; margin: 4px 0 0; }
+.drill-head { display: grid; gap: 4px; margin-bottom: 8px; }
+.drill-back { justify-self: start; padding-left: 0; }
+.drill-title { display: flex; align-items: center; gap: 8px; font-size: 1.2rem; }
+.drill-total { font-size: 1.6rem; font-weight: 700; letter-spacing: -0.02em; }
+.drill-list .day { margin-top: 12px; }
+.drill-row { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.drill-row:first-of-type { border-top: 0; }
+.drill-main { min-width: 0; display: grid; gap: 2px; }
 
 /* Bottom bar + FAB */
 .tabs {
